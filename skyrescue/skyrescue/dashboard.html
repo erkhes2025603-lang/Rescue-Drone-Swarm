@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkyRescue Control Centre</title>
+<style>
+  :root {
+    --bg: #0b1118; --panel: #121b26; --panel2: #172433; --line: #233347; --text: #dbe6f2; --dim: #8197ad;
+    --udp: #35c2ff; --tcp: #ffb454; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --emerg: #ff4d6d; --accent: #7c9cff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; letter-spacing: .5px; }
+  header h1 span { color: var(--udp); }
+  .pill { padding: 3px 9px; border-radius: 99px; background: var(--panel2); border: 1px solid var(--line); font-size: 12px; color: var(--dim); }
+  .pill b { color: var(--text); }
+  .live { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); margin-right: 6px; }
+  .live.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .spacer { flex: 1; }
+  button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 11px; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.emerg { background: #4a1523; border-color: var(--emerg); color: #ffd7de; font-weight: 600; }
+  button.emerg:hover { background: #6b1b31; }
+  button.on { border-color: var(--warn); color: var(--warn); }
+  button.sm { padding: 2px 7px; font-size: 11px; }
+  main { display: grid; grid-template-columns: minmax(420px, 1.25fr) minmax(380px, 1fr); gap: 12px; padding: 12px; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  .col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; min-width: 0; }
+  .card h2 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--dim); font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .card h2 .tag { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; }
+  #mapwrap { position: relative; }
+  canvas { width: 100%; display: block; border-radius: 8px; background: #0a1520; }
+  #map { aspect-ratio: 1; cursor: crosshair; }
+  .hint { color: var(--dim); font-size: 11px; margin-top: 6px; }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 6px; font-size: 11px; color: var(--dim); }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+  /* network lab */
+  .twocol { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .proto { border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: var(--panel2); }
+  .proto h3 { margin: 0 0 6px; font-size: 13px; }
+  .proto.udp h3 { color: var(--udp); } .proto.tcp h3 { color: var(--tcp); }
+  .proto small { color: var(--dim); display: block; margin-bottom: 6px; }
+  .kv { display: flex; justify-content: space-between; padding: 1px 0; }
+  .kv span:first-child { color: var(--dim); } .kv b { font-variant-numeric: tabular-nums; }
+  .big { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .controls { margin-top: 10px; display: grid; gap: 8px; }
+  .ctl { display: grid; grid-template-columns: 110px 1fr 56px; align-items: center; gap: 8px; }
+  .ctl label { color: var(--dim); }
+  input[type=range] { width: 100%; accent-color: var(--udp); }
+  .verdict { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: #0e2236; border: 1px solid #1d4468; font-size: 12px; min-height: 36px; }
+  /* fleet table */
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th { text-align: left; font-weight: 500; color: var(--dim); font-size: 11px; padding: 3px 6px; }
+  td { padding: 5px 6px; border-top: 1px solid var(--line); vertical-align: middle; }
+  .st { padding: 1px 7px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+  .st.PATROL { background: #1b3a2b; color: var(--ok); } .st.ENROUTE { background: #11324a; color: var(--udp); }
+  .st.ONSITE { background: #3f3411; color: var(--warn); } .st.RTB, .st.CHARGING { background: #2f2a4d; color: #b9a6ff; }
+  .hl { font-size: 11px; font-weight: 600; } .hl.OK { color: var(--ok); } .hl.SLOW, .hl.LOW_BATTERY { color: var(--warn); }
+  .hl.STALLED, .hl.LINK_LOST, .hl.DOWN { color: var(--bad); }
+  .bat { width: 54px; height: 7px; background: #0a1520; border-radius: 4px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 5px; }
+  .bat i { display: block; height: 100%; }
+  .ribbon { display: flex; gap: 1px; height: 12px; align-items: stretch; }
+  .ribbon i { flex: 1; min-width: 2px; background: var(--udp); opacity: .85; border-radius: 1px; }
+  .ribbon i.lost { background: var(--bad); opacity: 1; }
+  .faults { display: flex; gap: 3px; flex-wrap: wrap; }
+  .route { color: var(--dim); font-size: 11px; }
+  /* log */
+  #log { height: 300px; overflow-y: auto; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #0a1520; border-radius: 8px; padding: 8px; }
+  #log div { padding: 1px 0; border-bottom: 1px dashed #15222f; }
+  #log .t { color: #56708a; margin-right: 6px; }
+  #log .src { display: inline-block; min-width: 72px; font-weight: 700; }
+  .src.DISPATCH { color: #7dd3fc; } .src.OPTIMIZER { color: #c4b5fd; } .src.DETECTOR { color: #fca5a5; }
+  .src.TCP { color: var(--tcp); } .src.NETEM, .src.FAULT, .src.WEATHER { color: #fde68a; } .src.SYSTEM, .src.DEMO { color: #a3e635; }
+  #log .alert { background: rgba(255, 77, 109, .12); } #log .warn { background: rgba(251, 191, 36, .07); } #log .tool { color: #8fa6bd; }
+  .toolbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sky<span>Rescue</span> Control Centre</h1>
+  <span class="pill"><span class="live" id="live"></span><b id="clock">connecting</b></span>
+  <span class="pill">drones <b id="h-drones">0</b></span>
+  <span class="pill">missions done <b id="h-done">0</b></span>
+  <span class="pill" id="h-brain">agents: <b>rules</b></span>
+  <span class="spacer"></span>
+  <div class="toolbar">
+    <button id="b-add" title="Random routine mission">+ Mission</button>
+    <button id="b-emerg" class="emerg" title="Emergency at a random point (or shift+click the map)">⚠ EMERGENCY</button>
+    <button id="b-storm" title="Storm over the busiest drone">⛈ Storm</button>
+    <button id="b-opt">Optimize now</button>
+    <button id="b-agents" class="on">AI agents: ON</button>
+    <button id="b-demo">▶ Run demo scenario</button>
+  </div>
+</header>
+
+<main>
+  <div class="col">
+    <div class="card">
+      <h2>Live map <span class="tag" id="map-tag"></span></h2>
+      <div id="mapwrap"><canvas id="map" width="900" height="900"></canvas></div>
+      <div class="legend">
+        <span><i style="background:var(--ok)"></i>drone</span><span><i style="background:var(--warn)"></i>survivor (routine)</span>
+        <span><i style="background:var(--emerg)"></i>EMERGENCY</span><span><i style="background:#fff"></i>HQ</span>
+        <span><i style="background:#5a7a99"></i>last known (dead/silent)</span>
+      </div>
+      <div class="hint">Click map: routine mission · Shift+click: EMERGENCY · Alt+click: place a storm · Dots are plotted from UDP datagrams only.</div>
+    </div>
+    <div class="card">
+      <h2>Agent reasoning log <span class="tag">DETECTOR · DISPATCH · OPTIMIZER</span></h2>
+      <div id="log"></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="card">
+      <h2>Network lab <span class="tag">what the transport layer is doing right now</span></h2>
+      <div class="twocol">
+        <div class="proto udp">
+          <h3>UDP · telemetry</h3><small>connectionless, unordered, may drop</small>
+          <div class="big" id="u-pps">0</div><small style="margin:0 0 6px">datagrams / s received</small>
+          <div class="kv"><span>received</span><b id="u-rx">0</b></div>
+          <div class="kv"><span>lost (seq gaps)</span><b id="u-lost" style="color:var(--bad)">0</b></div>
+          <div class="kv"><span>loss (recent / total)</span><b id="u-loss">0%</b></div>
+          <div class="kv"><span>reordered / dup</span><b id="u-ooo">0 / 0</b></div>
+          <div class="kv"><span>datagram size</span><b>32 B binary</b></div>
+          <div class="kv"><span>mean jitter</span><b id="u-jit">0 ms</b></div>
+        </div>
+        <div class="proto tcp">
+          <h3>TCP · control</h3><small>connection, ordered, reliable, ACKed</small>
+          <div class="big" id="t-conn">0</div><small style="margin:0 0 6px">ESTABLISHED connections</small>
+          <div class="kv"><span>commands sent</span><b id="t-sent">0</b></div>
+          <div class="kv"><span>ACKs received</span><b id="t-acked">0</b></div>
+          <div class="kv"><span>outstanding</span><b id="t-out">0</b></div>
+          <div class="kv"><span>lost commands</span><b id="t-lost" style="color:var(--ok)">0</b></div>
+          <div class="kv"><span>command RTT</span><b id="t-rtt">0 ms</b></div>
+          <div class="kv"><span>framing</span><b>JSON lines</b></div>
+        </div>
+      </div>
+      <canvas id="chart" width="900" height="170" style="margin-top:10px; aspect-ratio: 900/170"></canvas>
+      <div class="controls">
+        <div class="ctl"><label>UDP packet loss</label><input type="range" id="s-loss" min="0" max="80" value="0"><b id="v-loss">0%</b></div>
+        <div class="ctl"><label>UDP jitter</label><input type="range" id="s-jit" min="0" max="400" step="10" value="0"><b id="v-jit">0 ms</b></div>
+      </div>
+      <div class="verdict" id="verdict">Drag the loss slider: the telemetry (UDP) loses packets and the map gets choppy, but every command (TCP) is still ACKed. That is the difference between the two protocols.</div>
+    </div>
+
+    <div class="card">
+      <h2>Fleet <span class="tag">green dot = TCP connection up · faults are sent to the drone over TCP</span></h2>
+      <div style="overflow-x:auto"><table id="fleet"></table></div>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const map = $('map'), mctx = map.getContext('2d'), chart = $('chart'), cctx = chart.getContext('2d');
+let S = null, trails = {}, lastLogId = 0, sliderTouched = 0, shown = {};
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+// ---------------------------------------------------------------- data feed (Server-Sent Events, fallback to polling)
+function connect() {
+  const es = new EventSource('/events');
+  es.onmessage = e => { S = JSON.parse(e.data); render(); };
+  es.onerror = () => { $('live').classList.remove('on'); $('clock').textContent = 'reconnecting…'; };
+}
+connect();
+
+async function post(path, body) {
+  try { await fetch(path, { method: 'POST', body: JSON.stringify(body || {}) }); } catch (e) {}
+}
+
+// ---------------------------------------------------------------- toolbar
+$('b-add').onclick = () => post('/api/mission', { priority: 1 });
+$('b-emerg').onclick = () => post('/api/emergency', {});
+$('b-opt').onclick = () => post('/api/optimize');
+$('b-demo').onclick = () => post('/api/demo');
+$('b-storm').onclick = () => {
+  if (S && S.storm) return post('/api/storm', { clear: true });
+  const alive = (S ? S.drones : []).filter(d => d.tcp === 'ESTABLISHED' && d.route.length);
+  const t = alive.sort((a, b) => b.route.length - a.route.length)[0] || (S && S.drones[0]);
+  if (t) post('/api/storm', { x: t.x, y: t.y, r: 190, factor: 0.25 });
+};
+$('b-agents').onclick = () => post('/api/agents', { enabled: !(S && S.agents.enabled) });
+function sendNetem() {
+  sliderTouched = Date.now();
+  post('/api/netem', { loss: $('s-loss').value / 100, jitter_ms: +$('s-jit').value });
+}
+$('s-loss').oninput = () => { $('v-loss').textContent = $('s-loss').value + '%'; };
+$('s-jit').oninput = () => { $('v-jit').textContent = $('s-jit').value + ' ms'; };
+$('s-loss').onchange = $('s-jit').onchange = sendNetem;
+
+map.addEventListener('click', e => {
+  const r = map.getBoundingClientRect(), W = S ? S.map : 1000;
+  const x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * W;
+  if (e.altKey) post('/api/storm', { x, y, r: 190, factor: 0.25 });
+  else post('/api/mission', { x, y, priority: e.shiftKey ? 3 : 1 });
+});
+
+function fault(id, kind) { post('/api/fault', { drone_id: id, kind }); }
+function respawn(name) { post('/api/respawn', { name }); }
+window.fault = fault; window.respawn = respawn;
+
+// ---------------------------------------------------------------- render
+function render() {
+  if (!S) return;
+  $('live').classList.add('on');
+  $('clock').textContent = 'live · t=' + S.t.toFixed(0) + 's';
+  $('h-drones').textContent = S.drones.filter(d => d.tcp === 'ESTABLISHED').length + '/' + S.drones.length;
+  $('h-done').textContent = S.stats.missions_done;
+  $('h-brain').innerHTML = 'agents: <b>' + (S.agents.brain === 'llm' ? 'LLM (Claude)' : 'rule-based') + '</b>';
+  const ab = $('b-agents'); ab.textContent = 'AI agents: ' + (S.agents.enabled ? 'ON' : 'PAUSED'); ab.classList.toggle('on', S.agents.enabled);
+  $('b-storm').textContent = S.storm ? '⛈ Clear storm' : '⛈ Storm';
+  drawMap(); drawChart(); drawStats(); drawFleet(); drawLog();
+}
+
+function drawStats() {
+  const u = S.udp, t = S.tcp;
+  $('u-pps').textContent = u.pps.toFixed(0);
+  $('u-rx').textContent = u.rx.toLocaleString();
+  $('u-lost').textContent = u.lost.toLocaleString();
+  $('u-loss').textContent = u.recent_loss_pct.toFixed(1) + '% / ' + u.loss_pct.toFixed(1) + '%';
+  $('u-ooo').textContent = u.ooo + ' / ' + u.dup;
+  const live = S.drones.filter(d => d.tcp === 'ESTABLISHED');
+  $('u-jit').textContent = (live.length ? live.reduce((a, d) => a + d.jitter_ms, 0) / live.length : 0).toFixed(1) + ' ms';
+  $('t-conn').textContent = t.conns;
+  $('t-sent').textContent = t.sent; $('t-acked').textContent = t.acked; $('t-out').textContent = t.outstanding;
+  $('t-lost').textContent = Math.max(0, t.sent - t.acked - t.outstanding - t.aborted) + (t.aborted ? ' (+' + t.aborted + ' aborted: drone died)' : '');
+  $('t-rtt').textContent = t.rtt_ms.toFixed(2) + ' ms';
+  if (Date.now() - sliderTouched > 2500) {
+    $('s-loss').value = Math.round(S.netem.loss * 100); $('s-jit').value = S.netem.jitter_ms;
+    $('v-loss').textContent = Math.round(S.netem.loss * 100) + '%'; $('v-jit').textContent = Math.round(S.netem.jitter_ms) + ' ms';
+  }
+  const v = $('verdict');
+  if (S.netem.loss > 0 || S.netem.jitter_ms > 0) {
+    v.innerHTML = '<b>Injected:</b> ' + Math.round(S.netem.loss * 100) + '% UDP loss, ' + Math.round(S.netem.jitter_ms) + ' ms jitter. ' +
+      'UDP: <b style="color:var(--udp)">' + u.recent_loss_pct.toFixed(0) + '% of telemetry missing</b> (never retransmitted, the next datagram replaces it). ' +
+      'TCP: <b style="color:var(--ok)">' + t.acked + '/' + t.sent + ' commands ACKed</b>, nothing lost, nothing reordered.';
+  } else {
+    v.textContent = 'Drag the loss slider: the telemetry (UDP) loses packets and the map gets choppy, but every command (TCP) is still ACKed. That is the difference between the two protocols.';
+  }
+}
+
+// ---------------------------------------------------------------- map
+const droneColor = d => d.health === 'DOWN' ? '#5a7a99' : d.health === 'LINK_LOST' ? '#5a7a99' : d.health === 'STALLED' ? css('--bad') :
+  d.health === 'SLOW' || d.health === 'LOW_BATTERY' ? css('--warn') : d.state === 'ENROUTE' ? css('--udp') : css('--ok');
+
+function drawMap() {
+  const W = map.width, k = W / S.map, c = mctx;
+  c.clearRect(0, 0, W, W);
+  c.strokeStyle = '#12263a'; c.lineWidth = 1;
+  for (let i = 1; i < 10; i++) { c.beginPath(); c.moveTo(i * W / 10, 0); c.lineTo(i * W / 10, W); c.moveTo(0, i * W / 10); c.lineTo(W, i * W / 10); c.stroke(); }
+  if (S.storm) {
+    const s = S.storm, g = c.createRadialGradient(s.x * k, s.y * k, 0, s.x * k, s.y * k, s.r * k);
+    g.addColorStop(0, 'rgba(150,120,255,.35)'); g.addColorStop(1, 'rgba(150,120,255,.05)');
+    c.fillStyle = g; c.beginPath(); c.arc(s.x * k, s.y * k, s.r * k, 0, 7); c.fill();
+    c.strokeStyle = 'rgba(170,150,255,.7)'; c.setLineDash([6, 6]); c.stroke(); c.setLineDash([]);
+    c.fillStyle = '#c9bcff'; c.font = '600 20px sans-serif'; c.textAlign = 'center'; c.fillText('STORM  (speed x' + S.storm.factor + ')', s.x * k, s.y * k - s.r * k - 8);
+  }
+  // HQ
+  const [hx, hy] = S.hq; c.fillStyle = '#fff'; c.fillRect(hx * k - 11, hy * k - 11, 22, 22);
+  c.fillStyle = '#0a1520'; c.font = '700 15px sans-serif'; c.textAlign = 'center'; c.fillText('HQ', hx * k, hy * k + 5);
+  const byId = Object.fromEntries(S.drones.map(d => [d.id, d])), mById = Object.fromEntries(S.missions.map(m => [m.id, m]));
+  // routes
+  for (const d of S.drones) {
+    if (!d.route.length || d.tcp !== 'ESTABLISHED') continue;
+    c.strokeStyle = droneColor(d) + 'aa'; c.lineWidth = 2; c.setLineDash([8, 6]); c.beginPath(); c.moveTo(d.x * k, d.y * k);
+    for (const r of d.route) { const m = mById[r.mission]; if (m) c.lineTo(m.x * k, m.y * k); }
+    c.stroke(); c.setLineDash([]);
+  }
+  // missions
+  const now = performance.now();
+  for (const m of S.missions) {
+    const done = m.status === 'DONE', e = m.priority === 3;
+    const col = done ? css('--ok') : e ? css('--emerg') : m.priority === 2 ? '#ff9d4d' : css('--warn');
+    const pulse = e && !done ? 1 + 0.25 * Math.sin(now / 160) : 1, r = (e ? 15 : 10) * pulse;
+    if (e && !done) { c.strokeStyle = col + '66'; c.lineWidth = 3; c.beginPath(); c.arc(m.x * k, m.y * k, r + 10 + 6 * Math.sin(now / 160), 0, 7); c.stroke(); }
+    c.fillStyle = col; c.beginPath(); c.arc(m.x * k, m.y * k, r, 0, 7); c.fill();
+    c.fillStyle = '#0a1520'; c.font = '700 ' + (e ? 15 : 12) + 'px sans-serif'; c.textAlign = 'center'; c.fillText(done ? '✓' : (e ? '!' : '+'), m.x * k, m.y * k + 5);
+    c.fillStyle = m.status === 'PENDING' ? css('--bad') : '#9ab'; c.font = '11px sans-serif';
+    c.fillText('M' + m.id + (m.status === 'PENDING' ? ' unassigned' : ''), m.x * k, m.y * k - r - 5);
+  }
+  // drones (positions come from UDP only)
+  for (const d of S.drones) {
+    const tr = trails[d.id] = trails[d.id] || []; tr.push([d.x, d.y]); if (tr.length > 40) tr.shift();
+    const dead = d.tcp !== 'ESTABLISHED' || d.health === 'LINK_LOST', col = droneColor(d);
+    if (!dead) { c.strokeStyle = col + '55'; c.lineWidth = 3; c.beginPath(); tr.forEach(([x, y], i) => i ? c.lineTo(x * k, y * k) : c.moveTo(x * k, y * k)); c.stroke(); }
+    c.save(); c.translate(d.x * k, d.y * k);
+    c.fillStyle = col; c.strokeStyle = '#0a1520'; c.lineWidth = 3;
+    c.beginPath(); c.arc(0, 0, 11, 0, 7); c.fill(); c.stroke();
+    if (dead) { c.strokeStyle = '#0a1520'; c.lineWidth = 3; c.beginPath(); c.moveTo(-5, -5); c.lineTo(5, 5); c.moveTo(5, -5); c.lineTo(-5, 5); c.stroke(); }
+    c.fillStyle = '#e8f1fb'; c.font = '600 13px sans-serif'; c.textAlign = 'center'; c.fillText(d.name, 0, -18);
+    const bw = 30; c.fillStyle = '#0a1520'; c.fillRect(-bw / 2, 15, bw, 5); c.fillStyle = d.battery > 40 ? css('--ok') : d.battery > 20 ? css('--warn') : css('--bad');
+    c.fillRect(-bw / 2, 15, bw * Math.max(0, Math.min(1, d.battery / 100)), 5);
+    if (dead || d.health === 'STALLED') { c.fillStyle = css('--bad'); c.font = '700 11px sans-serif'; c.fillText(d.health === 'LINK_LOST' ? 'NO UDP' : d.health, 0, 33); }
+    c.restore();
+  }
+  const pend = S.missions.filter(m => m.status === 'PENDING').length;
+  $('map-tag').textContent = pend ? pend + ' mission(s) waiting for an agent' : 'all missions assigned';
+}
+
+// ---------------------------------------------------------------- chart (datagrams per second)
+function drawChart() {
+  const c = cctx, W = chart.width, H = chart.height, h = S.history; c.clearRect(0, 0, W, H);
+  c.fillStyle = '#0a1520'; c.fillRect(0, 0, W, H);
+  if (h.length < 2) return;
+  const max = Math.max(10, ...h.map(p => p.rx + p.lost)) * 1.15, px = i => 40 + i / (h.length - 1) * (W - 50), py = v => H - 22 - v / max * (H - 36);
+  c.strokeStyle = '#15293d'; c.fillStyle = '#56708a'; c.font = '11px sans-serif'; c.textAlign = 'right';
+  for (let i = 0; i <= 3; i++) { const v = max * i / 3; c.beginPath(); c.moveTo(40, py(v)); c.lineTo(W - 10, py(v)); c.stroke(); c.fillText(v.toFixed(0), 34, py(v) + 4); }
+  const line = (key, col, w) => { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); h.forEach((p, i) => i ? c.lineTo(px(i), py(p[key])) : c.moveTo(px(i), py(p[key]))); c.stroke(); };
+  c.fillStyle = css('--bad') + '33'; c.beginPath(); c.moveTo(px(0), py(0)); h.forEach((p, i) => c.lineTo(px(i), py(p.lost))); c.lineTo(px(h.length - 1), py(0)); c.fill();
+  line('rx', css('--udp'), 2.5); line('lost', css('--bad'), 2);
+  c.textAlign = 'left'; c.font = '12px sans-serif'; c.fillStyle = css('--udp'); c.fillText('■ UDP datagrams received / s', 46, 14); c.fillStyle = css('--bad'); c.fillText('■ lost (from sequence gaps) / s', 250, 14);
+  c.fillStyle = '#56708a'; c.fillText('last 45 s', W - 62, H - 6);
+}
+
+// ---------------------------------------------------------------- fleet table
+function drawFleet() {
+  const rows = ['<tr><th>drone</th><th>state / health</th><th>battery</th><th>route (ETA)</th><th>UDP · last 60 datagrams</th></tr>'];
+  for (const d of S.drones) {
+    const dead = d.tcp !== 'ESTABLISHED', bc = d.battery > 40 ? 'var(--ok)' : d.battery > 20 ? 'var(--warn)' : 'var(--bad)';
+    const rib = d.ribbon.slice(-60).map(v => '<i class="' + (v ? '' : 'lost') + '"></i>').join('');
+    const route = d.route.length ? d.route.map(r => 'M' + r.mission + ' <span style="opacity:.7">' + r.eta + 's</span>').join(' → ') : '<span style="opacity:.5">—</span>';
+    const udp = d.udp_age === null ? '' : (d.udp_age > 1.5 ? '<span style="color:var(--bad)">silent ' + d.udp_age + 's</span>' : d.pps + ' pps · ' + d.loss_pct + '% loss · jit ' + d.jitter_ms + 'ms');
+    const btns = dead ? '<button class="sm" onclick="respawn(\'' + d.name + '\')">↻ restart drone</button>' :
+      '<div class="faults"><span class="route" style="margin-right:2px">inject:</span>' +
+      '<button class="sm" onclick="fault(' + d.id + ',\'stall\')" title="freezes in mid-air but keeps reporting">stall</button>' +
+      '<button class="sm" onclick="fault(' + d.id + ',\'radio\')" title="UDP stops, TCP stays up">radio</button>' +
+      '<button class="sm" onclick="fault(' + d.id + ',\'drain\')" title="battery drains 8x faster">drain</button>' +
+      '<button class="sm" onclick="fault(' + d.id + ',\'crash\')" title="process dies instantly: TCP closes">crash</button>' +
+      '<button class="sm" onclick="fault(' + d.id + ',\'clear\')" title="clear stall / radio / drain">fix</button></div>';
+    const tcpDot = '<span title="TCP ' + d.tcp + '" style="color:' + (dead ? 'var(--bad)' : 'var(--ok)') + '">●</span> ';
+    rows.push('<tr style="' + (dead ? 'opacity:.6' : '') + '"><td>' + tcpDot + '<b>' + d.name + '</b></td>' +
+      '<td><span class="st ' + d.state + '">' + d.state + '</span> <span class="hl ' + d.health + '">' + (d.health === 'OK' ? '' : d.health) + '</span></td>' +
+      '<td style="white-space:nowrap"><span class="bat"><i style="width:' + d.battery + '%;background:' + bc + '"></i></span>' + Math.round(d.battery) + '%</td>' +
+      '<td class="route">' + route + '</td><td><div class="ribbon" style="min-width:120px">' + rib + '</div><div class="route">' + udp + '</div></td></tr>' +
+      '<tr style="' + (dead ? 'opacity:.6' : '') + '"><td colspan="5" style="border-top:0;padding-top:0;padding-bottom:7px">' + btns + '</td></tr>');
+  }
+  const html = rows.join('');
+  if (html !== shown.fleet) { $('fleet').innerHTML = html; shown.fleet = html; }
+}
+
+// ---------------------------------------------------------------- log
+function drawLog() {
+  const box = $('log'), stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+  for (const e of S.logs) {
+    if (e.id <= lastLogId) continue;
+    lastLogId = e.id;
+    const div = document.createElement('div');
+    div.className = e.level;
+    const t = document.createElement('span'); t.className = 't'; t.textContent = e.t.toFixed(1).padStart(6) + 's';
+    const s = document.createElement('span'); s.className = 'src ' + e.src; s.textContent = e.src;
+    div.append(t, s, document.createTextNode(' ' + e.text));
+    box.appendChild(div);
+  }
+  while (box.children.length > 300) box.removeChild(box.firstChild);
+  if (stick) box.scrollTop = box.scrollHeight;
+}
+</script>
+</body>
+</html>
